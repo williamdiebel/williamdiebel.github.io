@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="theme-color" content="#1F5FBF">
+<title>Push vs Pull: the Kanban Line</title>
+<link rel="icon" type="image/jpeg" href="/images/favicon.jpeg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;600&display=swap" media="print" onload="this.media='all'">
+<style>
+:root{
+  --ground:#EEF0F2; --panel:#FFFFFF; --panel-2:#F6F7F9; --line:#D3D8DE; --line-2:#E4E8EC;
+  --ink:#1B2430; --muted:#5B6672; --accent:#1F5FBF; --accent-ink:#FFF; --accent-soft:#E3ECFA;
+  --amber:#C77A00; --amber-soft:#FBF1DF; --good:#2E7D4F; --good-soft:#E2F1E7;
+  --crit:#B3261E; --crit-soft:#F8E4E2;
+  --display:"Chakra Petch","Arial Narrow",Arial,sans-serif;
+  --body:"IBM Plex Sans","Helvetica Neue",Arial,sans-serif;
+  --mono:"IBM Plex Mono","SFMono-Regular",Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --ground:#141A21; --panel:#1C242D; --panel-2:#222C36; --line:#36424E; --line-2:#2B3540;
+  --ink:#E6EBF0; --muted:#98A4B0; --accent:#6FA3F2; --accent-ink:#0E1620; --accent-soft:#233650;
+  --amber:#F0A830; --amber-soft:#3A2E14; --good:#6CC493; --good-soft:#1C3527;
+  --crit:#F0766B; --crit-soft:#452220; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --ground:#141A21; --panel:#1C242D; --panel-2:#222C36; --line:#36424E; --line-2:#2B3540;
+  --ink:#E6EBF0; --muted:#98A4B0; --accent:#6FA3F2; --accent-ink:#0E1620; --accent-soft:#233650;
+  --amber:#F0A830; --amber-soft:#3A2E14; --good:#6CC493; --good-soft:#1C3527;
+  --crit:#F0766B; --crit-soft:#452220; color-scheme:dark;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.45;
+  padding-block:0 32px;padding-inline:16px;-webkit-text-size-adjust:100%}
+.wrap{max-width:1180px;margin:0 auto}
+h1,h2,h3{font-family:var(--display);margin:0;line-height:1.15;text-wrap:balance}
+h1{font-size:1.5rem;font-weight:700}
+h2{font-size:1.05rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+h3{font-size:.75rem;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+p{margin:0}
+.top{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:baseline;padding-block:14px 10px;border-bottom:2px solid var(--ink)}
+.top p{color:var(--muted);font-size:.95rem;max-width:70ch}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-block:14px}
+.btn{font-family:var(--display);font-weight:600;letter-spacing:.04em;text-transform:uppercase;font-size:.9rem;
+  padding:11px 20px;border-radius:4px;border:1px solid var(--ink);background:var(--panel);color:inherit;cursor:pointer;min-height:46px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.ghost{border-color:var(--line);color:var(--muted)}
+@media (hover:hover){.btn:hover{filter:brightness(1.06)}}
+.btn:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.clock{font-family:var(--mono);color:var(--muted);font-size:.95rem;font-variant-numeric:tabular-nums}
+
+.lane{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin-bottom:14px}
+.lane.push{border-left:6px solid var(--crit)}
+.lane.pull{border-left:6px solid var(--good)}
+.lanehead{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 18px;margin-bottom:4px}
+.lanehead .tag{font-family:var(--display);font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;padding:3px 9px;border-radius:999px}
+.push .tag{background:var(--crit-soft);color:var(--crit)}
+.pull .tag{background:var(--good-soft);color:var(--good)}
+.lanehead .rule{color:var(--muted);font-size:.9rem}
+.stats{margin-left:auto;display:flex;gap:16px;font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:.95rem;white-space:nowrap}
+.stats b{font-size:1.25rem}
+.stats .wip{color:var(--crit)}
+.pull .stats .wip{color:var(--good)}
+
+.line{display:flex;align-items:stretch;gap:6px;overflow-x:auto;padding-block:10px 4px}
+.cell{display:flex;flex-direction:column;gap:4px;min-width:0}
+.station{width:104px;border:1px solid var(--line);border-radius:5px;background:var(--panel-2);padding:6px;text-align:center;position:relative;overflow:hidden}
+.station .nm{font-family:var(--display);font-size:.78rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.station .ct{font-family:var(--mono);font-size:.68rem;color:var(--muted)}
+.station .bar{height:5px;background:var(--line-2);border-radius:99px;margin-top:5px;overflow:hidden}
+.station .bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:99px}
+.station.bott{border-color:var(--amber);background:var(--amber-soft)}
+.station.bott .nm{color:var(--amber)}
+.station.idle{opacity:.5}
+.station .blk{position:absolute;inset:auto 0 0 0;font-family:var(--display);font-size:.6rem;letter-spacing:.06em;
+  text-transform:uppercase;background:var(--amber);color:#1B2430;padding:1px 0}
+.buf{width:78px;border:1px dashed var(--line);border-radius:5px;background:var(--panel);padding:4px;
+  display:flex;flex-direction:column;justify-content:flex-end;min-height:76px}
+.buf .sq{display:flex;flex-wrap:wrap;gap:2px;align-content:flex-end;min-height:44px}
+.buf .sq i{width:11px;height:11px;border-radius:2px;background:var(--accent);display:block}
+.push .buf .sq i{background:var(--crit)}
+.pull .buf .sq i{background:var(--good)}
+.buf .n{font-family:var(--mono);font-size:.7rem;color:var(--muted);text-align:center;margin-top:3px}
+.buf.over{border-color:var(--crit);background:var(--crit-soft)}
+.card{height:16px;display:flex;align-items:center;justify-content:center;gap:3px;margin-top:3px}
+.card i{width:13px;height:9px;border-radius:2px;border:1px solid var(--good);background:var(--good-soft);display:block}
+.card.hide{visibility:hidden}
+.ends{width:74px;border:1px solid var(--line);border-radius:5px;background:var(--panel-2);padding:6px 4px;text-align:center;
+  display:flex;flex-direction:column;justify-content:center;gap:2px}
+.ends .nm{font-family:var(--display);font-size:.68rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.ends .v{font-family:var(--mono);font-size:1.15rem;font-weight:600}
+.caplabel{font-family:var(--display);font-size:.6rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);text-align:center}
+
+.verdict{background:var(--panel);border:1px solid var(--line);border-left:6px solid var(--accent);border-radius:8px;padding:14px 16px;margin-top:4px}
+.verdict h2{margin-bottom:6px}
+.verdict p{max-width:78ch;color:var(--ink)}
+.verdict .big{font-family:var(--mono);font-size:1.05rem;margin-top:8px;font-variant-numeric:tabular-nums}
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:12px;font-size:.85rem;color:var(--muted)}
+.legend span{display:flex;align-items:center;gap:6px}
+.legend i.sq{width:11px;height:11px;border-radius:2px;background:var(--accent);display:block}
+.legend i.cd{width:13px;height:9px;border-radius:2px;border:1px solid var(--good);background:var(--good-soft);display:block}
+@media (prefers-reduced-motion:reduce){.station .bar i{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1>Push vs Pull: the Kanban Line</h1>
+    <p>Two identical four-station lines. Same machines, same speeds, same customer. The only difference is what tells a station to start working.</p>
+  </div>
+
+  <div class="controls">
+    <button class="btn primary" id="run" type="button">Start both lines</button>
+    <button class="btn ghost" id="reset" type="button">Reset</button>
+    <button class="btn ghost" id="speed" type="button">Speed 1&times;</button>
+    <span class="clock" id="clock">shift time 0:00</span>
+  </div>
+
+  <section class="lane push" id="lanePush">
+    <div class="lanehead">
+      <span class="tag">Push</span>
+      <span class="rule">Every station works whenever it has material. Build to the forecast.</span>
+      <span class="stats"><span>shipped <b id="pShip">0</b></span><span class="wip">WIP <b id="pWip">0</b></span></span>
+    </div>
+    <div class="line" id="pLine"></div>
+  </section>
+
+  <section class="lane pull" id="lanePull">
+    <div class="lanehead">
+      <span class="tag">Pull &middot; kanban</span>
+      <span class="rule">A station starts only when a card comes back from downstream. No card, no work.</span>
+      <span class="stats"><span>shipped <b id="qShip">0</b></span><span class="wip">WIP <b id="qWip">0</b></span></span>
+    </div>
+    <div class="line" id="qLine"></div>
+  </section>
+
+  <div class="verdict" id="verdict">
+    <h2 id="vTitle">Press start</h2>
+    <p id="vBody">Watch the squares between the stations. Those are parts waiting, and waiting parts are inventory.</p>
+    <p class="big" id="vNums"></p>
+    <div class="legend">
+      <span><i class="sq"></i> one part</span>
+      <span><i class="cd"></i> a kanban card: permission to build one part</span>
+      <span>Paint is the slowest station, so it sets the pace of both lines.</span>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+'use strict';
+const STATIONS=[{nm:'Cut',ct:1.0},{nm:'Weld',ct:1.0},{nm:'Paint',ct:2.2},{nm:'Pack',ct:1.0}];
+const BOTTLENECK=2;
+const DEMAND=2.2;        // customer takes a finished unit this often
+const KANBAN=2;          // cards per buffer in the pull line
+const DRAWMAX=14;
+const NS=STATIONS.length;
+
+function newLine(pull){
+  return {pull, t:0, demandT:0, shipped:0,
+    buf:Array.from({length:NS+1},()=>0),   // buf[0] before Cut ... buf[NS] finished goods
+    busy:Array.from({length:NS},()=>0),    // seconds remaining on the unit in progress
+    working:Array.from({length:NS},()=>false),
+    blocked:Array.from({length:NS},()=>false)};
+}
+// Raw material is unlimited, so buf[0] is always available.
+function canStart(L,i){
+  const haveInput = i===0 ? true : L.buf[i]>0;
+  if(!haveInput)return false;
+  if(!L.pull)return true;                  // push: build whenever you can
+  return L.buf[i+1] < KANBAN;              // pull: only if downstream has a free card
+}
+function step(L,dt){
+  L.t+=dt;
+  for(let i=NS-1;i>=0;i--){
+    if(L.working[i]){
+      L.busy[i]-=dt;
+      if(L.busy[i]<=0){L.working[i]=false;L.buf[i+1]+=1;}
+    }
+  }
+  for(let i=0;i<NS;i++){
+    L.blocked[i]=false;
+    if(L.working[i])continue;
+    if(canStart(L,i)){
+      if(i>0)L.buf[i]-=1;
+      L.working[i]=true;L.busy[i]=STATIONS[i].ct;
+    }else if((i===0||L.buf[i]>0)&&L.pull){
+      L.blocked[i]=true;                   // has material but no card
+    }
+  }
+  L.demandT+=dt;
+  while(L.demandT>=DEMAND){
+    L.demandT-=DEMAND;
+    if(L.buf[NS]>0){L.buf[NS]-=1;L.shipped+=1;}
+  }
+}
+const wip=L=>L.buf.slice(1,NS).reduce((a,b)=>a+b,0)+L.working.filter(Boolean).length+L.buf[NS];
+
+let P=newLine(false), Q=newLine(true), running=false, speed=1, raf=null, last=0;
+
+/* ---------- build the DOM once ---------- */
+function build(el,pull){
+  let h='';
+  for(let i=0;i<NS;i++){
+    if(i>0)h+='<div class="cell"><div class="buf" data-buf="'+i+'"><div class="sq"></div><div class="n">0</div></div>'
+              +'<div class="card'+(pull?'':' hide')+'" data-card="'+i+'"></div>'
+              +'<div class="caplabel">'+(pull?'cards':'queue')+'</div></div>';
+    h+='<div class="cell"><div class="station'+(i===BOTTLENECK?' bott':'')+'" data-st="'+i+'">'
+       +'<div class="nm">'+STATIONS[i].nm+'</div><div class="ct">'+STATIONS[i].ct.toFixed(1)+'s / part</div>'
+       +'<div class="bar"><i></i></div></div><div class="caplabel">'+(i===BOTTLENECK?'bottleneck':'&nbsp;')+'</div></div>';
+  }
+  h+='<div class="cell"><div class="buf" data-buf="'+NS+'"><div class="sq"></div><div class="n">0</div></div>'
+     +'<div class="card'+(pull?'':' hide')+'" data-card="'+NS+'"></div><div class="caplabel">finished</div></div>';
+  h+='<div class="cell"><div class="ends"><div class="nm">Shipped</div><div class="v" data-ship>0</div></div><div class="caplabel">customer</div></div>';
+  el.innerHTML=h;
+}
+function paint(el,L){
+  el.querySelectorAll('[data-buf]').forEach(b=>{
+    const i=+b.dataset.buf, n=L.buf[i];
+    const sq=b.querySelector('.sq');
+    const want=Math.min(n,DRAWMAX);
+    if(sq.childElementCount!==want){
+      let s='';for(let k=0;k<want;k++)s+='<i></i>';
+      sq.innerHTML=s;
+    }
+    b.querySelector('.n').textContent=n>DRAWMAX?n+' ↑':String(n);
+    b.classList.toggle('over',!L.pull&&n>=8);
+  });
+  el.querySelectorAll('[data-card]').forEach(c=>{
+    if(!L.pull)return;
+    const i=+c.dataset.card, free=Math.max(0,KANBAN-L.buf[i]);
+    let s='';for(let k=0;k<free;k++)s+='<i></i>';
+    if(c.innerHTML!==s)c.innerHTML=s;
+  });
+  el.querySelectorAll('[data-st]').forEach(st=>{
+    const i=+st.dataset.st;
+    const pct=L.working[i]?(1-L.busy[i]/STATIONS[i].ct)*100:0;
+    st.querySelector('.bar i').style.width=pct.toFixed(1)+'%';
+    st.classList.toggle('idle',!L.working[i]);
+    let blk=st.querySelector('.blk');
+    if(L.blocked[i]&&!L.working[i]){
+      if(!blk){blk=document.createElement('div');blk.className='blk';blk.textContent='no card';st.appendChild(blk);}
+    }else if(blk)blk.remove();
+  });
+  const sh=el.querySelector('[data-ship]');if(sh)sh.textContent=L.shipped;
+}
+function mmss(t){const s=Math.floor(t);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}
+function commentary(){
+  const pw=wip(P), qw=wip(Q), t=P.t;
+  const v=document.getElementById('vTitle'), b=document.getElementById('vBody'), n=document.getElementById('vNums');
+  if(t<6){v.textContent='Both lines are filling up';b.textContent='Cut and Weld can each make a part every second. Paint needs 2.2 seconds. Watch what happens in front of Paint.';}
+  else if(t<20){v.textContent='Same output, different inventory';b.textContent='Both lines ship at the same rate, because Paint sets the pace in both. But the push line keeps building parts Paint cannot take yet.';}
+  else if(t<40){v.textContent='The push queue keeps growing';b.textContent='Nobody on the push line is doing anything wrong. Each station is busy, efficient and productive. That is exactly the problem: local efficiency is building inventory the line cannot use.';}
+  else {v.textContent='This is what a kanban card buys you';b.textContent='On the pull line a station that runs out of cards simply stops. Idle time there is not waste, it is the signal working. Same parts shipped, a fraction of the inventory, and a problem at Paint would be visible in seconds instead of buried under a pile of work in process.';}
+  n.textContent='shipped  push '+P.shipped+'  ·  pull '+Q.shipped
+    +'      WIP  push '+pw+'  ·  pull '+qw
+    +(pw>qw?'   →  push is carrying '+(pw-qw)+' extra parts':'');
+}
+function render(){
+  paint(document.getElementById('pLine'),P);
+  paint(document.getElementById('qLine'),Q);
+  document.getElementById('pShip').textContent=P.shipped;
+  document.getElementById('qShip').textContent=Q.shipped;
+  document.getElementById('pWip').textContent=wip(P);
+  document.getElementById('qWip').textContent=wip(Q);
+  document.getElementById('clock').textContent='shift time '+mmss(P.t);
+  commentary();
+}
+function frame(ts){
+  if(!running)return;
+  if(!last)last=ts;
+  let dt=(ts-last)/1000;last=ts;
+  if(dt>0.25)dt=0.25;
+  dt*=speed;
+  step(P,dt);step(Q,dt);
+  render();
+  raf=requestAnimationFrame(frame);
+}
+function setRun(on){
+  running=on;last=0;
+  document.getElementById('run').textContent=on?'Pause':'Start both lines';
+  if(on)raf=requestAnimationFrame(frame);else if(raf)cancelAnimationFrame(raf);
+}
+document.getElementById('run').onclick=()=>setRun(!running);
+document.getElementById('reset').onclick=()=>{setRun(false);P=newLine(false);Q=newLine(true);render();};
+document.getElementById('speed').onclick=e=>{speed=speed===1?2:speed===2?4:1;e.target.textContent='Speed '+speed+'×';};
+build(document.getElementById('pLine'),false);
+build(document.getElementById('qLine'),true);
+render();
+window.__sim={newLine,step,wip,STATIONS,DEMAND,KANBAN};
+})();
+</script>
+</body>
+</html>
