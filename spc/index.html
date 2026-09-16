@@ -355,6 +355,11 @@ details.instr .row{margin-top:8px}
       </div>
       <p class="note" style="margin-top:8px">Read when production starts. Any non-random choice is printed as (forced) on the report. <span id="peek" class="mono"></span></p>
       <div class="row">
+        <button class="btn primary" id="demoSetup" type="button">Demo: set up shift</button>
+        <button class="btn primary" id="demoSignal" type="button">Demo: run to first signal</button>
+      </div>
+      <p class="note">Two clicks gets you to the moment that matters. "Set up shift" builds a roster, runs the warm-up and baseline, enters the limits and starts production. "Run to first signal" fills production samples, keeping the in-control ones, and stops with the call card up on the first sample that breaks a limit. Then make the call with the class. Shortcut: add <b>&amp;demo=high</b> (or low / spread / none) to the URL to arrive already set up.</p>
+      <div class="row">
         <button class="btn ghost" id="simFill" type="button">Sim next fill</button>
         <button class="btn ghost" id="simSample" type="button">Sim next sample</button>
         <button class="btn ghost" id="simRest" type="button">Sim rest of run</button>
@@ -1011,6 +1016,42 @@ function showRoom(){
 }
 
 /* ---------- instructor ---------- */
+function demoSetup(){
+  if(simTimer){clearInterval(simTimer);simTimer=null;}
+  S=fresh();
+  S.team='Demo team';S.section='016';
+  S.roster=['AB','CD','EF','GH'];
+  S.warmBy=S.roster.map(()=>WARM_EACH);
+  S.warm=WARM_EACH*S.roster.length;
+  lastUI=null;shownPhase=null;lockUntil=0;roomData=null;
+  goPhase(1);
+  simming=true;
+  let guard=0;
+  while(S.samples.length<BASE&&guard++<200)recordFill(simSec());
+  simming=false;
+  S.limits=trueLimits();
+  goPhase(2);
+  const K=limits2();
+  S.userLimits={};for(const k in LIDS){S.userLimits[k]=K[k];const el=$(LIDS[k]);if(el)el.value=f2(K[k]);}
+  S.lastTried=Object.assign({},S.userLimits);
+  S.limitTries=1;S.limitsConfirmed=true;
+  S.fault=makeFault();S.opIdx=0;
+  goPhase(3);
+}
+function demoToSignal(){
+  if(S.phase!==3){render();return;}
+  simming=true;
+  let guard=0;
+  while(S.samples.length-BASE<MON&&guard++<200){
+    for(let i=0;i<N&&S.cur.length<N;i++)recordFill(simSec());
+    const k=S.samples.length, K=limits2();
+    if(outX(k-1,K)||outR(k-1,K)){simming=false;lastUI=null;save();render();return;}
+    S.samples[k-1].call='keep';
+    save();
+  }
+  simming=false;
+  finish();
+}
 function renderPeek(){
   const p=$('peek');if(!p)return;
   p.textContent=S.fault?('Current fault: '+(S.fault.type==='none'?'none':S.fault.type+' from sample '+(BASE+S.fault.at))+(S.fault.forced?' (forced)':'')):'No fault drawn yet (drawn when production starts).';
@@ -1094,6 +1135,10 @@ function start(){
     $('simSample').onclick=()=>{let k=0;const iv=setInterval(()=>{if(k>=N||!oneFill()){clearInterval(iv);return;}k++;},200);};
     $('simRest').onclick=()=>{if(simTimer){clearInterval(simTimer);simTimer=null;return;}simTimer=setInterval(()=>{if(!oneFill()){clearInterval(simTimer);simTimer=null;}},200);};
     $('fillKey').onclick=()=>{if(S.phase!==2)return;const L2=limits2();for(const k in LIDS)$(LIDS[k]).value=f2(L2[k]);};
+    $('demoSetup').onclick=demoSetup;
+    $('demoSignal').onclick=demoToSignal;
+    const dm=qs.get('demo');
+    if(dm&&['high','low','spread','none'].includes(dm)){$('faultMode').value=dm;persist();demoSetup();}
   }
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){adopt();keepAwake();}});
   window.addEventListener('storage',e=>{if(e.key===KEY||e.key===null)adopt();});
