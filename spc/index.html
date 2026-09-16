@@ -281,6 +281,7 @@ details.instr .row{margin-top:8px}
     <div class="stack">
       <p class="lead" id="runLead"></p>
       <p class="note" id="runNote"></p>
+      <div id="liveChart" class="hidden"></div>
       <div class="station">
         <div class="valvebox">
           <button class="valve" id="valve" type="button"><span class="big">HOLD</span><span class="sub">press &amp; hold ≈ 3 s, then release</span></button>
@@ -634,6 +635,7 @@ function renderRun(){
     $('toLimits').onclick=()=>{S.limits=trueLimits();goPhase(2);};
     focusCard('basedone',rd,'center');
   }else rd.className='';
+  renderLiveChart();
   if(awaitingCall)focusCard('call:'+S.samples.length,cw,'center');
   if(awaitingDiag)focusCard('diag',cw,'center');
   if(awaitingRestart)focusCard('restart',cw,'center');
@@ -1016,6 +1018,23 @@ function showRoom(){
 }
 
 /* ---------- instructor ---------- */
+// Instructor-only live charts. Deliberately plain: limits and points, but no red
+// markers, no fault band and no first-signal label. Whether a point is outside is
+// the question you put to the room, so the page must not answer it.
+function renderLiveChart(){
+  const el=$('liveChart'); if(!el)return;
+  const show=INSTR&&S.phase===3&&S.limits&&S.samples.length>0;
+  el.classList.toggle('hidden',!show);
+  if(!show){el.innerHTML='';return;}
+  const K=limits2(), ps=paperScale(K);
+  const means=[],ranges=[];
+  for(let i=0;i<S.samples.length;i++){const t=sampleStats(i);means.push(t.m);ranges.push(t.rg);}
+  const plain={faultAt:null,stopAt:null,keptOut:[],firstOutIdx:-1};
+  el.innerHTML='<h3>Live charts — instructor view only</h3>'
+    +chartSVG('R chart (mL)',ranges,K.rb,K.uclr,K.lclr,Object.assign({out:ranges.map(()=>false),floor:0,step:ps.rStep},plain))
+    +chartSVG('x̄ chart (mL)',means,K.xbb,K.uclx,K.lclx,Object.assign({out:means.map(()=>false),step:ps.xStep},plain))
+    +'<p class="note">Baseline plotted with your limits. Production points appear as each sample is logged. Students never see this: it is behind the instructor flag.</p>';
+}
 function demoSetup(){
   if(simTimer){clearInterval(simTimer);simTimer=null;}
   S=fresh();
