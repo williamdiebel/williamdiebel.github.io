@@ -65,7 +65,11 @@ p{margin:0}
 .stats .wip{color:var(--crit)}
 .pull .stats .wip{color:var(--good)}
 
-.line{display:flex;align-items:stretch;gap:6px;overflow-x:auto;padding-block:10px 4px}
+.line{display:flex;align-items:stretch;gap:6px;overflow-x:auto;padding-block:10px 4px;position:relative}
+.fly{position:absolute;inset:0;pointer-events:none}
+.fly i{position:absolute;width:15px;height:11px;border-radius:2px;border:1px solid var(--good);
+  background:var(--panel);box-shadow:0 1px 3px rgba(0,0,0,.25);display:none}
+.fly i::after{content:"";position:absolute;inset:2px 2px auto 2px;height:1px;background:var(--good);opacity:.5}
 .cell{display:flex;flex-direction:column;gap:4px;min-width:0}
 .station{width:104px;border:1px solid var(--line);border-radius:5px;background:var(--panel-2);padding:6px;text-align:center;position:relative;overflow:hidden}
 .station .nm{font-family:var(--display);font-size:.78rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
@@ -90,6 +94,7 @@ p{margin:0}
 .post i{width:15px;height:11px;border-radius:2px;border:1px solid var(--good);background:var(--panel);display:block;position:relative}
 .post i::after{content:"";position:absolute;inset:2px 2px auto 2px;height:1px;background:var(--good);opacity:.5}
 .post .none{font-family:var(--display);font-size:.58rem;letter-spacing:.06em;text-transform:uppercase;color:var(--crit)}
+.post .none.soon{color:var(--good)}
 .post.flash{background:var(--good);box-shadow:0 0 0 3px var(--good-soft)}
 .post.dead{border-color:var(--line);background:var(--panel-2)}
 .post.dead .none{color:var(--muted)}
@@ -153,7 +158,7 @@ p{margin:0}
     <div class="legend">
       <span><i class="sq"></i> one part</span>
       <span><i class="cd"></i> a kanban card sitting at a station's post: one build order</span>
-      <span>Parts move right. Cards move left. A part in the pull line carries its card with it (green edge).</span>
+      <span>Parts move right. Cards move left, and you can watch them travel. A part in the pull line carries its card with it (green edge).</span>
       <span>Paint is the slowest station, so it sets the pace of both lines.</span>
     </div>
   </div>
@@ -167,6 +172,7 @@ const BOTTLENECK=2;
 const DEMAND=2.2;        // customer takes a finished unit this often
 const KANBAN=2;          // cards per buffer in the pull line
 const DRAWMAX=14;
+const TRANSIT=0.45;      // seconds a detached card spends travelling back upstream
 const NS=STATIONS.length;
 
 // Every stage owns KANBAN cards. A card is always in exactly one of three places:
@@ -178,18 +184,25 @@ function newLine(pull){
   return {pull, t:0, demandT:0, shipped:0,
     buf:Array.from({length:NS+1},()=>0),   // buf[0] before Cut ... buf[NS] finished goods
     cards:Array.from({length:NS},()=>pull?KANBAN:0),  // build orders waiting at each post
+    transit:[],                            // cards physically travelling back upstream
     busy:Array.from({length:NS},()=>0),
     working:Array.from({length:NS},()=>false),
     blocked:Array.from({length:NS},()=>false),
     flash:Array.from({length:NS},()=>0)};  // seconds left on the "card just landed" pulse
 }
-function returnCard(L,i){                  // a card comes back to station i's post
+// A detached card does not teleport. It travels back up the line, and only counts as
+// a live build order once it lands. from = the buffer it was pulled out of.
+function returnCard(L,i,from){
   if(!L.pull||i<0)return;
-  L.cards[i]+=1;L.flash[i]=0.7;
+  L.transit.push({to:i,from:from,t:TRANSIT});
 }
 function step(L,dt){
   L.t+=dt;
   for(let i=0;i<NS;i++)if(L.flash[i]>0)L.flash[i]=Math.max(0,L.flash[i]-dt);
+  for(let k=L.transit.length-1;k>=0;k--){
+    const c=L.transit[k];c.t-=dt;
+    if(c.t<=0){L.cards[c.to]+=1;L.flash[c.to]=0.7;L.transit.splice(k,1);}
+  }
   // finish work: the part and the card it is carrying drop into the buffer downstream
   for(let i=NS-1;i>=0;i--){
     if(L.working[i]){
@@ -206,7 +219,7 @@ function step(L,dt){
     const haveInput = i===0 || L.buf[i]>0;
     if(!haveInput)continue;
     if(L.pull && L.cards[i]<=0)continue;
-    if(i>0){L.buf[i]-=1;returnCard(L,i-1);}  // pulling a part frees the upstream card
+    if(i>0){L.buf[i]-=1;returnCard(L,i-1,i);}  // pulling a part frees the upstream card
     if(L.pull)L.cards[i]-=1;                 // this card now rides the part being built
     L.working[i]=true;L.busy[i]=STATIONS[i].ct;
   }
@@ -219,10 +232,11 @@ function step(L,dt){
   L.demandT+=dt;
   while(L.demandT>=DEMAND){
     L.demandT-=DEMAND;
-    if(L.buf[NS]>0){L.buf[NS]-=1;L.shipped+=1;returnCard(L,NS-1);}
+    if(L.buf[NS]>0){L.buf[NS]-=1;L.shipped+=1;returnCard(L,NS-1,NS);}
   }
 }
 const wip=L=>L.buf.slice(1,NS).reduce((a,b)=>a+b,0)+L.working.filter(Boolean).length+L.buf[NS];
+const cardsOf=(L,i)=>L.cards[i]+L.transit.filter(c=>c.to===i).length;
 
 let P=newLine(false), Q=newLine(true), running=false, speed=1, raf=null, last=0;
 
@@ -244,6 +258,7 @@ function build(el,pull){
      +'<div class="caplabel">finished</div></div>';
   h+='<div class="cell"><div class="ends"><div class="nm">Shipped</div><div class="v" data-ship>0</div></div>'
      +'<div class="post dead"></div><div class="caplabel">customer</div></div>';
+  h+='<div class="fly"></div>';
   el.innerHTML=h;
 }
 function paint(el,L){
@@ -264,7 +279,7 @@ function paint(el,L){
     if(!L.pull){if(pz.innerHTML==='')pz.innerHTML='<span class="none">build on forecast</span>';return;}
     const c=L.cards[i];
     let s='';for(let k=0;k<c;k++)s+='<i></i>';
-    if(c===0)s='<span class="none">no card</span>';
+    if(c===0){const soon=L.transit.some(x=>x.to===i);s='<span class="none'+(soon?' soon':'')+'">'+(soon?'card coming':'no card')+'</span>';}
     if(pz.innerHTML!==s)pz.innerHTML=s;
     pz.classList.toggle('flash',L.flash[i]>0);
   });
@@ -279,6 +294,29 @@ function paint(el,L){
     }else if(blk)blk.remove();
   });
   const sh=el.querySelector('[data-ship]');if(sh)sh.textContent=L.shipped;
+  flyCards(el,L);
+}
+// Position every travelling card by hand each frame, so pausing and the speed control
+// stay honest instead of a CSS transition running on its own clock.
+function flyCards(el,L){
+  const fly=el.querySelector('.fly'); if(!fly)return;
+  const n=L.transit.length;
+  while(fly.childElementCount<n)fly.appendChild(document.createElement('i'));
+  const kids=fly.children;
+  for(let k=0;k<kids.length;k++){
+    const c=L.transit[k];
+    if(!c){kids[k].style.display='none';continue;}
+    const src=el.querySelector('[data-buf="'+c.from+'"]');
+    const dst=el.querySelector('[data-post="'+c.to+'"]');
+    if(!src||!dst){kids[k].style.display='none';continue;}
+    const x0=src.offsetLeft+src.offsetWidth/2, y0=src.offsetTop+src.offsetHeight/2;
+    const x1=dst.offsetLeft+dst.offsetWidth/2, y1=dst.offsetTop+dst.offsetHeight/2;
+    const p=Math.min(1,Math.max(0,1-c.t/TRANSIT));
+    const x=x0+(x1-x0)*p, y=y0+(y1-y0)*p-Math.sin(p*Math.PI)*16;  // small arc so it reads as travel
+    const s=kids[k].style;
+    s.display='block';s.left=(x-7.5)+'px';s.top=(y-5.5)+'px';
+    s.opacity=(p>0.92?(1-p)/0.08:1).toFixed(2);
+  }
 }
 function mmss(t){const s=Math.floor(t);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}
 function commentary(){
@@ -323,7 +361,7 @@ document.getElementById('speed').onclick=e=>{speed=speed===1?2:speed===2?4:1;e.t
 build(document.getElementById('pLine'),false);
 build(document.getElementById('qLine'),true);
 render();
-window.__sim={newLine,step,wip,STATIONS,DEMAND,KANBAN};
+window.__sim={newLine,step,wip,STATIONS,DEMAND,KANBAN,TRANSIT};
 })();
 </script>
 </body>
