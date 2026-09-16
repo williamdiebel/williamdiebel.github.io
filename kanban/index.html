@@ -85,9 +85,18 @@ p{margin:0}
 .pull .buf .sq i{background:var(--good)}
 .buf .n{font-family:var(--mono);font-size:.7rem;color:var(--muted);text-align:center;margin-top:3px}
 .buf.over{border-color:var(--crit);background:var(--crit-soft)}
-.card{height:16px;display:flex;align-items:center;justify-content:center;gap:3px;margin-top:3px}
-.card i{width:13px;height:9px;border-radius:2px;border:1px solid var(--good);background:var(--good-soft);display:block}
-.card.hide{visibility:hidden}
+.post{height:26px;margin-top:4px;border:1px dashed var(--good);border-radius:4px;background:var(--good-soft);
+  display:flex;align-items:center;justify-content:center;gap:3px;transition:background .18s,box-shadow .18s}
+.post i{width:15px;height:11px;border-radius:2px;border:1px solid var(--good);background:var(--panel);display:block;position:relative}
+.post i::after{content:"";position:absolute;inset:2px 2px auto 2px;height:1px;background:var(--good);opacity:.5}
+.post .none{font-family:var(--display);font-size:.58rem;letter-spacing:.06em;text-transform:uppercase;color:var(--crit)}
+.post.flash{background:var(--good);box-shadow:0 0 0 3px var(--good-soft)}
+.post.dead{border-color:var(--line);background:var(--panel-2)}
+.post.dead .none{color:var(--muted)}
+.back{height:26px;margin-top:4px;display:flex;align-items:center;justify-content:center;
+  font-family:var(--display);font-size:.6rem;letter-spacing:.05em;text-transform:uppercase;color:var(--good);gap:3px}
+.back.dead{color:var(--line-2)}
+.buf .sq i.carded{border-top:3px solid var(--good)}
 .ends{width:74px;border:1px solid var(--line);border-radius:5px;background:var(--panel-2);padding:6px 4px;text-align:center;
   display:flex;flex-direction:column;justify-content:center;gap:2px}
 .ends .nm{font-family:var(--display);font-size:.68rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
@@ -101,7 +110,7 @@ p{margin:0}
 .legend{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:12px;font-size:.85rem;color:var(--muted)}
 .legend span{display:flex;align-items:center;gap:6px}
 .legend i.sq{width:11px;height:11px;border-radius:2px;background:var(--accent);display:block}
-.legend i.cd{width:13px;height:9px;border-radius:2px;border:1px solid var(--good);background:var(--good-soft);display:block}
+.legend i.cd{width:15px;height:11px;border-radius:2px;border:1px solid var(--good);background:var(--panel);display:block}
 @media (prefers-reduced-motion:reduce){.station .bar i{transition:none}}
 </style>
 </head>
@@ -143,7 +152,8 @@ p{margin:0}
     <p class="big" id="vNums"></p>
     <div class="legend">
       <span><i class="sq"></i> one part</span>
-      <span><i class="cd"></i> a kanban card: permission to build one part</span>
+      <span><i class="cd"></i> a kanban card sitting at a station's post: one build order</span>
+      <span>Parts move right. Cards move left. A part in the pull line carries its card with it (green edge).</span>
       <span>Paint is the slowest station, so it sets the pace of both lines.</span>
     </div>
   </div>
@@ -159,42 +169,57 @@ const KANBAN=2;          // cards per buffer in the pull line
 const DRAWMAX=14;
 const NS=STATIONS.length;
 
+// Every stage owns KANBAN cards. A card is always in exactly one of three places:
+// waiting at that station's post (a live build order), riding the part the station is
+// building, or riding a finished part in the buffer downstream of it. Taking a part
+// out of a buffer detaches its card and sends it straight back to the post upstream.
+// Invariant, per stage i:  cards[i] + working[i] + buf[i+1] === KANBAN
 function newLine(pull){
   return {pull, t:0, demandT:0, shipped:0,
     buf:Array.from({length:NS+1},()=>0),   // buf[0] before Cut ... buf[NS] finished goods
-    busy:Array.from({length:NS},()=>0),    // seconds remaining on the unit in progress
+    cards:Array.from({length:NS},()=>pull?KANBAN:0),  // build orders waiting at each post
+    busy:Array.from({length:NS},()=>0),
     working:Array.from({length:NS},()=>false),
-    blocked:Array.from({length:NS},()=>false)};
+    blocked:Array.from({length:NS},()=>false),
+    flash:Array.from({length:NS},()=>0)};  // seconds left on the "card just landed" pulse
 }
-// Raw material is unlimited, so buf[0] is always available.
-function canStart(L,i){
-  const haveInput = i===0 ? true : L.buf[i]>0;
-  if(!haveInput)return false;
-  if(!L.pull)return true;                  // push: build whenever you can
-  return L.buf[i+1] < KANBAN;              // pull: only if downstream has a free card
+function returnCard(L,i){                  // a card comes back to station i's post
+  if(!L.pull||i<0)return;
+  L.cards[i]+=1;L.flash[i]=0.7;
 }
 function step(L,dt){
   L.t+=dt;
+  for(let i=0;i<NS;i++)if(L.flash[i]>0)L.flash[i]=Math.max(0,L.flash[i]-dt);
+  // finish work: the part and the card it is carrying drop into the buffer downstream
   for(let i=NS-1;i>=0;i--){
     if(L.working[i]){
       L.busy[i]-=dt;
       if(L.busy[i]<=0){L.working[i]=false;L.buf[i+1]+=1;}
     }
   }
-  for(let i=0;i<NS;i++){
-    L.blocked[i]=false;
+  // Start work: needs material, and on the pull line a card at the post. Walk the line
+  // DOWNSTREAM FIRST, so a card freed by a station pulling a part is back at the post
+  // upstream before that station is asked whether it can start. Going the other way
+  // leaves a station displaying "waiting on a card" with a card sitting in front of it.
+  for(let i=NS-1;i>=0;i--){
     if(L.working[i])continue;
-    if(canStart(L,i)){
-      if(i>0)L.buf[i]-=1;
-      L.working[i]=true;L.busy[i]=STATIONS[i].ct;
-    }else if((i===0||L.buf[i]>0)&&L.pull){
-      L.blocked[i]=true;                   // has material but no card
-    }
+    const haveInput = i===0 || L.buf[i]>0;
+    if(!haveInput)continue;
+    if(L.pull && L.cards[i]<=0)continue;
+    if(i>0){L.buf[i]-=1;returnCard(L,i-1);}  // pulling a part frees the upstream card
+    if(L.pull)L.cards[i]-=1;                 // this card now rides the part being built
+    L.working[i]=true;L.busy[i]=STATIONS[i].ct;
   }
+  // Blocked is purely for display, so derive it last, from the state the screen shows.
+  for(let i=0;i<NS;i++){
+    const haveInput = i===0 || L.buf[i]>0;
+    L.blocked[i] = L.pull && !L.working[i] && haveInput && L.cards[i]<=0;
+  }
+  // customer pulls finished goods, which frees the last station's card
   L.demandT+=dt;
   while(L.demandT>=DEMAND){
     L.demandT-=DEMAND;
-    if(L.buf[NS]>0){L.buf[NS]-=1;L.shipped+=1;}
+    if(L.buf[NS]>0){L.buf[NS]-=1;L.shipped+=1;returnCard(L,NS-1);}
   }
 }
 const wip=L=>L.buf.slice(1,NS).reduce((a,b)=>a+b,0)+L.working.filter(Boolean).length+L.buf[NS];
@@ -206,15 +231,19 @@ function build(el,pull){
   let h='';
   for(let i=0;i<NS;i++){
     if(i>0)h+='<div class="cell"><div class="buf" data-buf="'+i+'"><div class="sq"></div><div class="n">0</div></div>'
-              +'<div class="card'+(pull?'':' hide')+'" data-card="'+i+'"></div>'
-              +'<div class="caplabel">'+(pull?'cards':'queue')+'</div></div>';
+              +'<div class="back'+(pull?'':' dead')+'">'+(pull?'&#8592; card back':'&nbsp;')+'</div>'
+              +'<div class="caplabel">parts waiting</div></div>';
     h+='<div class="cell"><div class="station'+(i===BOTTLENECK?' bott':'')+'" data-st="'+i+'">'
        +'<div class="nm">'+STATIONS[i].nm+'</div><div class="ct">'+STATIONS[i].ct.toFixed(1)+'s / part</div>'
-       +'<div class="bar"><i></i></div></div><div class="caplabel">'+(i===BOTTLENECK?'bottleneck':'&nbsp;')+'</div></div>';
+       +'<div class="bar"><i></i></div></div>'
+       +'<div class="post'+(pull?'':' dead')+'" data-post="'+i+'"></div>'
+       +'<div class="caplabel">'+(pull?'build orders':'no cards')+'</div></div>';
   }
   h+='<div class="cell"><div class="buf" data-buf="'+NS+'"><div class="sq"></div><div class="n">0</div></div>'
-     +'<div class="card'+(pull?'':' hide')+'" data-card="'+NS+'"></div><div class="caplabel">finished</div></div>';
-  h+='<div class="cell"><div class="ends"><div class="nm">Shipped</div><div class="v" data-ship>0</div></div><div class="caplabel">customer</div></div>';
+     +'<div class="back'+(pull?'':' dead')+'">'+(pull?'&#8592; card back':'&nbsp;')+'</div>'
+     +'<div class="caplabel">finished</div></div>';
+  h+='<div class="cell"><div class="ends"><div class="nm">Shipped</div><div class="v" data-ship>0</div></div>'
+     +'<div class="post dead"></div><div class="caplabel">customer</div></div>';
   el.innerHTML=h;
 }
 function paint(el,L){
@@ -222,18 +251,22 @@ function paint(el,L){
     const i=+b.dataset.buf, n=L.buf[i];
     const sq=b.querySelector('.sq');
     const want=Math.min(n,DRAWMAX);
+    const cls=L.pull?' class="carded"':'';
     if(sq.childElementCount!==want){
-      let s='';for(let k=0;k<want;k++)s+='<i></i>';
+      let s='';for(let k=0;k<want;k++)s+='<i'+cls+'></i>';
       sq.innerHTML=s;
     }
     b.querySelector('.n').textContent=n>DRAWMAX?n+' ↑':String(n);
     b.classList.toggle('over',!L.pull&&n>=8);
   });
-  el.querySelectorAll('[data-card]').forEach(c=>{
-    if(!L.pull)return;
-    const i=+c.dataset.card, free=Math.max(0,KANBAN-L.buf[i]);
-    let s='';for(let k=0;k<free;k++)s+='<i></i>';
-    if(c.innerHTML!==s)c.innerHTML=s;
+  el.querySelectorAll('[data-post]').forEach(pz=>{
+    const i=+pz.dataset.post;
+    if(!L.pull){if(pz.innerHTML==='')pz.innerHTML='<span class="none">build on forecast</span>';return;}
+    const c=L.cards[i];
+    let s='';for(let k=0;k<c;k++)s+='<i></i>';
+    if(c===0)s='<span class="none">no card</span>';
+    if(pz.innerHTML!==s)pz.innerHTML=s;
+    pz.classList.toggle('flash',L.flash[i]>0);
   });
   el.querySelectorAll('[data-st]').forEach(st=>{
     const i=+st.dataset.st;
@@ -242,7 +275,7 @@ function paint(el,L){
     st.classList.toggle('idle',!L.working[i]);
     let blk=st.querySelector('.blk');
     if(L.blocked[i]&&!L.working[i]){
-      if(!blk){blk=document.createElement('div');blk.className='blk';blk.textContent='no card';st.appendChild(blk);}
+      if(!blk){blk=document.createElement('div');blk.className='blk';blk.textContent='waiting on a card';st.appendChild(blk);}
     }else if(blk)blk.remove();
   });
   const sh=el.querySelector('[data-ship]');if(sh)sh.textContent=L.shipped;
@@ -254,7 +287,7 @@ function commentary(){
   if(t<6){v.textContent='Both lines are filling up';b.textContent='Cut and Weld can each make a part every second. Paint needs 2.2 seconds. Watch what happens in front of Paint.';}
   else if(t<20){v.textContent='Same output, different inventory';b.textContent='Both lines ship at the same rate, because Paint sets the pace in both. But the push line keeps building parts Paint cannot take yet.';}
   else if(t<40){v.textContent='The push queue keeps growing';b.textContent='Nobody on the push line is doing anything wrong. Each station is busy, efficient and productive. That is exactly the problem: local efficiency is building inventory the line cannot use.';}
-  else {v.textContent='This is what a kanban card buys you';b.textContent='On the pull line a station that runs out of cards simply stops. Idle time there is not waste, it is the signal working. Same parts shipped, a fraction of the inventory, and a problem at Paint would be visible in seconds instead of buried under a pile of work in process.';}
+  else {v.textContent='This is what a kanban card buys you';b.textContent='Follow one card on the pull line. It sits at a post as a build order, rides the part through the station, waits in the buffer, and the moment the next station pulls that part the card comes straight back as a new order. A station with an empty post stops. That idle time is not waste, it is the signal working. Same parts shipped, a fraction of the inventory, and a problem at Paint would show up in seconds instead of being buried under a pile of work in process.';}
   n.textContent='shipped  push '+P.shipped+'  ·  pull '+Q.shipped
     +'      WIP  push '+pw+'  ·  pull '+qw
     +(pw>qw?'   →  push is carrying '+(pw-qw)+' extra parts':'');
