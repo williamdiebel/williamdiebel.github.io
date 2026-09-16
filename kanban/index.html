@@ -95,7 +95,9 @@ p{margin:0}
 .post i::after{content:"";position:absolute;inset:2px 2px auto 2px;height:1px;background:var(--good);opacity:.5}
 .post .none{font-family:var(--display);font-size:.58rem;letter-spacing:.06em;text-transform:uppercase;color:var(--crit)}
 .post .none.soon{color:var(--good)}
-.post.flash{background:var(--good);box-shadow:0 0 0 3px var(--good-soft)}
+.post .none.rest{color:var(--muted)}
+.post i.inuse{border-style:dashed;opacity:.5;background:transparent}
+.post.flash{background:var(--good-soft);box-shadow:0 0 0 3px var(--good);border-color:var(--good)}
 .post.dead{border-color:var(--line);background:var(--panel-2)}
 .post.dead .none{color:var(--muted)}
 .back{height:26px;margin-top:4px;display:flex;align-items:center;justify-content:center;
@@ -116,6 +118,7 @@ p{margin:0}
 .legend span{display:flex;align-items:center;gap:6px}
 .legend i.sq{width:11px;height:11px;border-radius:2px;background:var(--accent);display:block}
 .legend i.cd{width:15px;height:11px;border-radius:2px;border:1px solid var(--good);background:var(--panel);display:block}
+.legend i.cd.dash{border-style:dashed;opacity:.5;background:transparent}
 @media (prefers-reduced-motion:reduce){.station .bar i{transition:none}}
 </style>
 </head>
@@ -157,7 +160,8 @@ p{margin:0}
     <p class="big" id="vNums"></p>
     <div class="legend">
       <span><i class="sq"></i> one part</span>
-      <span><i class="cd"></i> a kanban card sitting at a station's post: one build order</span>
+      <span><i class="cd"></i> a card at the post: one build order, waiting</span>
+      <span><i class="cd dash"></i> a dashed card: that order is out on the floor, riding the part being built</span>
       <span>Parts move right. Cards move left, and you can watch them travel. A part in the pull line carries its card with it (green edge).</span>
       <span>Paint is the slowest station, so it sets the pace of both lines.</span>
     </div>
@@ -277,9 +281,16 @@ function paint(el,L){
   el.querySelectorAll('[data-post]').forEach(pz=>{
     const i=+pz.dataset.post;
     if(!L.pull){if(pz.innerHTML==='')pz.innerHTML='<span class="none">build on forecast</span>';return;}
+    // The post has four honest states. "No card" is only true when the station has
+    // material and nothing has authorised it. If the station is building, the card is
+    // not missing, it is out on the floor riding the part.
     const c=L.cards[i];
-    let s='';for(let k=0;k<c;k++)s+='<i></i>';
-    if(c===0){const soon=L.transit.some(x=>x.to===i);s='<span class="none'+(soon?' soon':'')+'">'+(soon?'card coming':'no card')+'</span>';}
+    let s='';
+    if(c>0){for(let k=0;k<c;k++)s+='<i></i>';}
+    else if(L.working[i])s='<i class="inuse"></i>';
+    else if(L.transit.some(x=>x.to===i))s='<span class="none soon">card coming</span>';
+    else if(L.blocked[i])s='<span class="none">no card</span>';
+    else s='<span class="none rest">&mdash;</span>';
     if(pz.innerHTML!==s)pz.innerHTML=s;
     pz.classList.toggle('flash',L.flash[i]>0);
   });
